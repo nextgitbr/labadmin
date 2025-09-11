@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Email e senha são obrigatórios' }, { status: 400 });
     }
 
-    console.log('[LOGIN] Tentando autenticar', { email });
+    console.log('[LOGIN] PG_CONN:', PG_CONN);
     
     let user;
     try {

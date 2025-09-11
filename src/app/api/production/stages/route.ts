@@ -29,13 +29,26 @@ function mapStage(row: any, materials: string[]) {
     isBackwardAllowed: row.is_backward_allowed === true,
     isActive: row.is_active !== false,
     materials,
+    workType: row.work_type || null,
   };
 }
 
 export async function GET(req: NextRequest) {
   try {
     try { await requireAuth(req); } catch (e: any) { return NextResponse.json({ error: 'Unauthorized' }, { status: e?.status || 401 }); }
-    const { rows } = await pool.query(`select * from public.production_stages where coalesce(is_active, true) = true order by order_index asc, name asc`);
+    const { searchParams } = new URL(req.url!);
+    const workType = searchParams.get('workType');
+    let query = `select * from public.production_stages where coalesce(is_active, true) = true`;
+    const params: any[] = [];
+    if (workType) {
+      // Filtra estritamente por tipo, ignorando variações de formatação
+      // Ex.: 'CAD/CAM', 'cad cam', 'CAD_CAM' -> 'cadcam'
+      query += ` and lower(regexp_replace(coalesce(work_type,''),'[\\s/_-]','', 'g')) = $1`;
+      const cleaned = String(workType).toLowerCase().replace(/[\s/_-]/g, '');
+      params.push(cleaned);
+    }
+    query += ` order by order_index asc, name asc`;
+    const { rows } = await pool.query(query, params);
     const ids = rows.map((r: any) => String(r.id));
     const materialsMap = new Map<string, string[]>();
     if (ids.length) {
@@ -75,11 +88,12 @@ export async function POST(req: NextRequest) {
       data.cardBgColor || null,
       data.isBackwardAllowed === true,
       data.isActive !== false,
+      data.workType || null,
     ];
 
     await pool.query(
-      `insert into public.production_stages (id, name, order_index, color, primary_color, card_bg_color, is_backward_allowed, is_active)
-       values ($1,$2,$3,$4,$5,$6,$7,$8)
+      `insert into public.production_stages (id, name, order_index, color, primary_color, card_bg_color, is_backward_allowed, is_active, work_type)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        on conflict (id) do update set
          name=excluded.name,
          order_index=excluded.order_index,
@@ -88,6 +102,7 @@ export async function POST(req: NextRequest) {
          card_bg_color=excluded.card_bg_color,
          is_backward_allowed=excluded.is_backward_allowed,
          is_active=excluded.is_active,
+         work_type=excluded.work_type,
          updated_at=now()`,
       params
     );

@@ -1,8 +1,7 @@
 import { Outfit, Inter, Roboto, Playfair_Display, Merriweather } from 'next/font/google';
 import './globals.css';
 
-import { SidebarProvider } from '@/context/SidebarContext';
-import { ThemeProvider } from '@/context/ThemeContext';
+import AppClientProviders from '@/components/providers/AppClientProviders';
 
 const outfit = Outfit({ subsets: ["latin"], variable: '--font-sans-outfit' });
 const inter = Inter({ subsets: ["latin"], variable: '--font-sans-inter' });
@@ -18,9 +17,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={`${outfit.variable} ${inter.variable} ${roboto.variable} ${playfair.variable} ${merriweather.variable}`}>
       <body className={`dark:bg-gray-900`}>
-        <ThemeProvider>
-          <SidebarProvider>{children}</SidebarProvider>
-        </ThemeProvider>
+        <AppClientProviders>{children}</AppClientProviders>
       </body>
     </html>
   );

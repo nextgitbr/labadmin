@@ -16,17 +16,20 @@ interface ProductionStage {
   isBackwardAllowed?: boolean;
   isActive?: boolean;
   materials: string[];
+  workType?: string;
 }
 
 function StageFormModal({
   open,
   onClose,
   initial,
+  initialWorkType,
   onSave,
 }: {
   open: boolean;
   onClose: () => void;
   initial?: Partial<ProductionStage> | null;
+  initialWorkType?: string;
   onSave: (payload: ProductionStage) => Promise<void>;
 }) {
   const [form, setForm] = useState<ProductionStage>({
@@ -39,6 +42,7 @@ function StageFormModal({
     isBackwardAllowed: false,
     isActive: true,
     materials: [],
+    workType: '',
   });
   const [saving, setSaving] = useState(false);
 
@@ -54,9 +58,10 @@ function StageFormModal({
         isBackwardAllowed: initial?.isBackwardAllowed ?? false,
         isActive: initial?.isActive ?? true,
         materials: Array.isArray(initial?.materials) ? initial!.materials : [],
+        workType: initial?.workType || initialWorkType || '',
       }));
     }
-  }, [open, initial]);
+  }, [open, initial, initialWorkType]);
 
   const materialsStr = useMemo(() => form.materials.join(", "), [form.materials]);
 
@@ -170,6 +175,18 @@ function StageFormModal({
             />
           </div>
 
+          <div>
+            <label className="block text-sm text-gray-600 dark:text-gray-300 mb-1">Tipo de Trabalho</label>
+            <select
+              value={form.workType || ''}
+              onChange={(e) => setForm((s) => ({ ...s, workType: e.target.value || undefined }))}
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+            >
+              <option value="cadcam">CAD/CAM</option>
+              <option value="acrilico">Acrílico</option>
+            </select>
+          </div>
+
           <div className="flex justify-end gap-3 pt-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300">Cancelar</button>
             <button onClick={handleSave} disabled={saving || !form.id || !form.name} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50">{saving ? "Salvando..." : "Salvar"}</button>
@@ -185,11 +202,13 @@ export default function ProductionSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProductionStage | null>(null);
+  const [workType, setWorkType] = useState<'cadcam' | 'acrilico'>('cadcam');
 
-  const fetchStages = async () => {
+  const fetchStages = async (wt?: string) => {
     try {
       setLoading(true);
-      const data = await apiClient.get<ProductionStage[]>("/api/production/stages");
+      const url = wt ? `/api/production/stages?workType=${wt}` : '/api/production/stages';
+      const data = await apiClient.get<ProductionStage[]>(url);
       setStages(data);
     } catch (e) {
       console.error(e);
@@ -199,8 +218,8 @@ export default function ProductionSettingsPage() {
   };
 
   useEffect(() => {
-    fetchStages();
-  }, []);
+    fetchStages(workType);
+  }, [workType]);
 
   const upsertStage = async (payload: ProductionStage) => {
     const saved = await apiClient.post<ProductionStage>("/api/production/stages", payload);
@@ -257,6 +276,21 @@ export default function ProductionSettingsPage() {
             className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors"
           >
             + Nova Etapa
+          </button>
+        </div>
+
+        <div className="mb-4 flex gap-2">
+          <button
+            onClick={() => setWorkType('cadcam')}
+            className={`px-4 py-2 rounded ${workType === 'cadcam' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
+          >
+            CAD/CAM
+          </button>
+          <button
+            onClick={() => setWorkType('acrilico')}
+            className={`px-4 py-2 rounded ${workType === 'acrilico' ? 'bg-blue-500 text-white' : 'bg-gray-200'}`}
+          >
+            Acrílico
           </button>
         </div>
 
@@ -339,13 +373,14 @@ export default function ProductionSettingsPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         initial={editing || undefined}
+        initialWorkType={workType}
         onSave={async (payload) => {
           // defina ordem ao criar, posicionando no final
           if (!editing) {
             const maxOrder = stages.reduce((m, s) => Math.max(m, s.order || 0), 0);
             payload.order = maxOrder + 1;
           }
-          await upsertStage(payload);
+          await upsertStage({ ...payload, workType });
         }}
       />
     </AuthGuard>

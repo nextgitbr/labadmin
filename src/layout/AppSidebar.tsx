@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useBrand } from '@/hooks/useBrand';
 import { usePathname } from "next/navigation";
 import { useSidebar } from "../context/SidebarContext";
 import {
@@ -93,6 +94,12 @@ const AppSidebar: React.FC = () => {
   const pathname = usePathname();
   const { user } = useAuth();
   const { canAccess } = usePermissions(user?.role, permissionsList, user?.permissions);
+  const { logoUrl } = useBrand();
+
+  const defaultLogo = "https://ygzagzsnpomuukjaraid.supabase.co/storage/v1/object/public/uploads/general/202508/logo-dentallab.svg";
+  const logoSrc = logoUrl || defaultLogo;
+  const isDataUrl = typeof logoSrc === 'string' && logoSrc.startsWith('data:');
+  const isSvgData = typeof logoSrc === 'string' && /^data:image\/svg\+xml/i.test(logoSrc);
 
   // Build nav items according to permissions (simplified render)
   const navItems: NavItem[] = useMemo(() => {
@@ -152,31 +159,26 @@ const AppSidebar: React.FC = () => {
         <Link href="/">
           {showText ? (
             <>
-              <Image
-                className="dark:hidden"
-                src="https://ygzagzsnpomuukjaraid.supabase.co/storage/v1/object/public/uploads/general/202508/logo-dentallab.svg"
-                alt="Logo Dentallab"
-                width={150}
-                height={40}
-                priority
-              />
-              <Image
-                className="hidden dark:block"
-                src="https://ygzagzsnpomuukjaraid.supabase.co/storage/v1/object/public/uploads/general/202508/logo-dentallab.svg"
-                alt="Logo Dentallab"
-                width={150}
-                height={40}
-                priority
-              />
+              {isDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="dark:hidden" src={logoSrc} alt="Logo Dentallab" width={150} height={40} />
+              ) : (
+                <Image className="dark:hidden" src={logoSrc} alt="Logo Dentallab" width={150} height={40} priority unoptimized={false} />
+              )}
+              {isDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="hidden dark:block" src={logoSrc} alt="Logo Dentallab" width={150} height={40} />
+              ) : (
+                <Image className="hidden dark:block" src={logoSrc} alt="Logo Dentallab" width={150} height={40} priority unoptimized={false} />
+              )}
             </>
           ) : (
-            <Image
-              src="https://ygzagzsnpomuukjaraid.supabase.co/storage/v1/object/public/uploads/general/202508/logo-dentallab.svg"
-              alt="Logo Dentallab"
-              width={32}
-              height={32}
-              priority
-            />
+            isDataUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoSrc} alt="Logo Dentallab" width={32} height={32} />
+            ) : (
+              <Image src={logoSrc} alt="Logo Dentallab" width={32} height={32} priority unoptimized={false} />
+            )
           )}
         </Link>
       </div>

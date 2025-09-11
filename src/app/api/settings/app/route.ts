@@ -33,6 +33,8 @@ export async function GET() {
     const colsRes = await pg.query(`select column_name from information_schema.columns where table_schema='public' and table_name='settings_app'`);
     const appCols = new Set(colsRes.rows.map((r: any) => r.column_name));
     const hasKanbanTextColor = appCols.has('kanban_text_color');
+    const hasLogoDataUrl = appCols.has('logo_data_url');
+    const hasFaviconDataUrl = appCols.has('favicon_data_url');
     const hasPromoEnabled = appCols.has('promo_enabled');
     const hasPromoTitle = appCols.has('promo_title');
     const hasPromoDescription = appCols.has('promo_description');
@@ -42,6 +44,8 @@ export async function GET() {
     // read settings_app (assume single app row)
     const selectOptional = [
       hasKanbanTextColor ? 'kanban_text_color' : null,
+      hasLogoDataUrl ? 'logo_data_url' : null,
+      hasFaviconDataUrl ? 'favicon_data_url' : null,
       hasPromoEnabled ? 'promo_enabled' : null,
       hasPromoTitle ? 'promo_title' : null,
       hasPromoDescription ? 'promo_description' : null,
@@ -87,7 +91,10 @@ export async function GET() {
     const promoDescription = hasPromoDescription ? (appRow?.promo_description ?? 'Painel administrativo moderno, personalizável e completo para laboratórios.') : 'Painel administrativo moderno, personalizável e completo para laboratórios.';
     const promoCtaLabel = hasPromoCtaLabel ? (appRow?.promo_cta_label ?? 'Upgrade To Pro') : 'Upgrade To Pro';
     const promoCtaUrl = hasPromoCtaUrl ? (appRow?.promo_cta_url ?? 'https://tailadmin.com/pricing') : 'https://tailadmin.com/pricing';
-    return NextResponse.json({ appName, showWelcome, welcomeMessage, showAdvantages, advantagesRotationMs, advantages, kanbanTextColor, promoEnabled, promoTitle, promoDescription, promoCtaLabel, promoCtaUrl });
+    const logoDataUrl = hasLogoDataUrl ? (appRow?.logo_data_url ?? null) : null;
+    const faviconDataUrl = hasFaviconDataUrl ? (appRow?.favicon_data_url ?? null) : null;
+
+    return NextResponse.json({ appName, showWelcome, welcomeMessage, showAdvantages, advantagesRotationMs, advantages, kanbanTextColor, logoDataUrl, faviconDataUrl, promoEnabled, promoTitle, promoDescription, promoCtaLabel, promoCtaUrl });
   } catch (e) {
     console.error('Erro ao obter configurações do app (Supabase):', e);
     await logAppError('settings/app GET failed', 'error', { message: (e as any)?.message });
@@ -136,7 +143,9 @@ export async function PUT(req: NextRequest) {
     const bodyKanbanTextColor: string | null = typeof body.kanbanTextColor === 'string' && body.kanbanTextColor ? String(body.kanbanTextColor) : null;
 
     const hasPromoFields = typeof body.promoEnabled === 'boolean' || typeof body.promoTitle === 'string' || typeof body.promoDescription === 'string' || typeof body.promoCtaLabel === 'string' || typeof body.promoCtaUrl === 'string';
-    if (Object.keys(toUpd).length === 0 && !advantages && typeof welcomeMessage !== 'string' && bodyKanbanTextColor === null && !hasPromoFields) {
+    const bodyLogoDataUrl: string | null = typeof body.logoDataUrl === 'string' ? body.logoDataUrl : null;
+    const bodyFaviconDataUrl: string | null = typeof body.faviconDataUrl === 'string' ? body.faviconDataUrl : null;
+    if (Object.keys(toUpd).length === 0 && !advantages && typeof welcomeMessage !== 'string' && bodyKanbanTextColor === null && !hasPromoFields && bodyLogoDataUrl === null && bodyFaviconDataUrl === null) {
       return NextResponse.json({ message: 'Nada para atualizar' }, { status: 400 });
     }
 
@@ -198,6 +207,22 @@ export async function PUT(req: NextRequest) {
         } else {
           await pg.query(`update public.settings_app set kanban_text_color=$1, updated_at=now() where id=$2`, [bodyKanbanTextColor, appId]);
         }
+      }
+    }
+
+    // Update optional logo_data_url / favicon_data_url if columns exist
+    if (bodyLogoDataUrl !== null || bodyFaviconDataUrl !== null) {
+      const cols = await pg.query(`select column_name from information_schema.columns where table_schema='public' and table_name='settings_app'`);
+      const hasLogo = cols.rows.some((r: any) => r.column_name === 'logo_data_url');
+      const hasFavicon = cols.rows.some((r: any) => r.column_name === 'favicon_data_url');
+      const updates: string[] = [];
+      const params: any[] = [];
+      if (hasLogo && bodyLogoDataUrl !== null) { updates.push(`logo_data_url = $${params.length + 1}`); params.push(bodyLogoDataUrl); }
+      if (hasFavicon && bodyFaviconDataUrl !== null) { updates.push(`favicon_data_url = $${params.length + 1}`); params.push(bodyFaviconDataUrl); }
+      if (updates.length) {
+        const sql = `update public.settings_app set ${updates.join(', ')}, updated_at=now() ${useKey ? `where key='app'` : `where id=$${params.length + 1}`}`;
+        if (useKey) await pg.query(sql, params);
+        else await pg.query(sql, [...params, appId]);
       }
     }
 

@@ -66,6 +66,8 @@ interface StageCfg {
   backgroundColor?: string;
   stroke?: string;
   cardBgColor?: string;
+  // opcional: tipo de trabalho ao qual a etapa pertence (cadcam | acrilico)
+  workType?: string;
 }
 
 // Sem dados mockados: o board renderiza apenas dados reais vindos da API de produção
@@ -194,7 +196,7 @@ function TaskCard({ task, colorHex, onClick }: { task: TaskItem; colorHex?: stri
   );
 }
 
-export default function TaskListBoard() {
+export default function TaskListBoard({ fixedWorkType }: { fixedWorkType?: 'cadcam' | 'acrilico' }) {
   const { user } = useAuth(false);
   const { showAlert } = useErrorAlert();
   const { permissions, canAccess } = usePermissions(
@@ -213,8 +215,8 @@ export default function TaskListBoard() {
   const [techOptions, setTechOptions] = useState<Array<{ id: string; name: string }>>([]);
   // Armazenar tasks brutas para re-filtrar sem novo fetch
   const [allTasksData, setAllTasksData] = useState<TaskItem[]>([]);
-  // Filtro por tipo de trabalho (cadcam | acrilico)
-  const [workTypeFilter, setWorkTypeFilter] = useState<string>('');
+  // Filtro por tipo de trabalho (cadcam | acrilico) — padrão: cadcam
+  const [workTypeFilter, setWorkTypeFilter] = useState<string>('cadcam');
   // Modal de detalhes do pedido
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [orderDetailsModalOpen, setOrderDetailsModalOpen] = useState(false);
@@ -222,12 +224,13 @@ export default function TaskListBoard() {
   // Inicializa workTypeFilter do query string (?workType=cadcam|acrilico)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (fixedWorkType) return; // Don't initialize from query if fixed
     try {
       const url = new URL(window.location.href);
       const wt = (url.searchParams.get('workType') || '').toLowerCase();
       if (wt === 'cadcam' || wt === 'acrilico') setWorkTypeFilter(wt);
     } catch {/* noop */}
-  }, []);
+  }, [fixedWorkType]);
   // Sincroniza o query param com o estado usando o router do Next
   const router = useRouter();
   const pathname = usePathname();
@@ -236,6 +239,7 @@ export default function TaskListBoard() {
   useEffect(() => {
     // Evita chamadas durante SSR ou ausência de hooks
     if (!router || !pathname) return;
+    if (fixedWorkType) return; // Don't sync if fixed
     const current = (searchParams?.get('workType') || '').toLowerCase();
     const desired = (workTypeFilter || '').toLowerCase();
     // Se já está sincronizado, não faz nada
@@ -247,7 +251,7 @@ export default function TaskListBoard() {
     const url = query ? `${pathname}?${query}` : pathname;
     // Atualiza a URL sem recarregar nem alterar o scroll
     router.replace(url, { scroll: false });
-  }, [workTypeFilter, router, pathname, searchParams]);
+  }, [workTypeFilter, router, pathname, searchParams, fixedWorkType]);
 
   const toggleWorkType = (type: 'cadcam' | 'acrilico') => {
     setWorkTypeFilter(prev => prev === type ? '' : type);
@@ -274,8 +278,13 @@ export default function TaskListBoard() {
   // Função para fechar modal
   const closeOrderDetails = () => {
     setOrderDetailsModalOpen(false);
-    setSelectedOrder(null);
   };
+
+  useEffect(() => {
+    if (fixedWorkType) {
+      setWorkTypeFilter(fixedWorkType);
+    }
+  }, [fixedWorkType]);
 
   const allTasks = useMemo(() => Object.values(columns).flat(), [columns]);
   const cadcamCount = useMemo(() => allTasks.filter((t) => (t.workType || '').toLowerCase() === 'cadcam').length, [allTasks]);
@@ -290,15 +299,21 @@ export default function TaskListBoard() {
     (async () => {
       try {
         console.log('🏭 Buscando stages de produção...');
-        const data = await apiClient.get<any[]>('/api/production/stages');
+        const effectiveType = (fixedWorkType || workTypeFilter || '').toLowerCase();
+        const stagesUrl = effectiveType ? `/api/production/stages?workType=${effectiveType}` : '/api/production/stages';
+        const data = await apiClient.get<any[]>(stagesUrl);
         console.log('📊 Stages recebidos:', data);
         console.log('📊 Número de stages:', data?.length || 0);
         
         if (mounted) {
           const stagesData = Array.isArray(data) ? data : [];
+          // Filtrar estritamente por tipo quando fixado
+          const filteredStages = effectiveType
+            ? stagesData.filter((s: any) => normalize(String(s?.workType || '')) === effectiveType)
+            : stagesData;
           console.log('✅ Stages processados:', stagesData);
-          console.log('✅ StageCfgs atualizado:', stagesData.length, 'etapas');
-          setStageCfgs(stagesData);
+          console.log('✅ StageCfgs atualizado:', filteredStages.length, 'etapas');
+          setStageCfgs(filteredStages);
           setStagesLoaded(true);
           
           // Forçar re-render das colunas após carregar stages
@@ -324,7 +339,7 @@ export default function TaskListBoard() {
       }
     })();
     return () => { mounted = false; };
-  }, []);
+  }, [fixedWorkType, workTypeFilter]);
 
   // Índices dos estágios por id para validar movimento para trás
   const stageIndexById = useMemo(() => {

@@ -1,6 +1,7 @@
 // Página: Tabela de Preços
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useBrand } from '@/hooks/useBrand';
 
 import PageBreadcrumb from '@/components/common/PageBreadCrumb';
 import AuthGuard from '@/components/auth/AuthGuard';
@@ -36,6 +37,7 @@ export default function TablesPricing() {
   const [query, setQuery] = useState('');
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
+  const { logoUrl } = useBrand();
 
   // Gera PDF agrupado por macro-categoria (tipo) e depois por subcategoria (categoria)
   const handleDownload = async () => {
@@ -47,6 +49,25 @@ export default function TablesPricing() {
       const JsPDFCtor: any = (jsPDFMod as any).default || (jsPDFMod as any).jsPDF;
       const autoTable: any = (autoTableMod as any).default || (autoTableMod as any);
       const doc = new JsPDFCtor({ unit: 'pt', format: 'a4' });
+
+      // Paleta inspirada no layout sugerido
+      const COLORS = {
+        bg: [175, 198, 172], // #AFC6AC
+        accent: [59, 114, 53], // #3B7235
+        text: [44, 62, 43], // #2c3e2b
+        muted: [90, 122, 86], // #5a7a56
+      } as const;
+
+      const pageSize = (doc as any).internal?.pageSize;
+      const pageWidth = typeof pageSize?.getWidth === 'function' ? pageSize.getWidth() : (pageSize?.width || 595);
+      const pageHeight = typeof pageSize?.getHeight === 'function' ? pageSize.getHeight() : (pageSize?.height || 842);
+
+      // Fundo da página e barras superior/inferior (inspirado nas bordas do layout)
+      doc.setFillColor(...COLORS.bg);
+      doc.rect(0, 0, pageWidth, pageHeight, 'F');
+      doc.setFillColor(...COLORS.accent);
+      doc.rect(0, 0, pageWidth, 12, 'F');
+      doc.rect(0, pageHeight - 14, pageWidth, 14, 'F');
 
       const dataToUse = filtered; // respeita busca atual
 
@@ -63,29 +84,50 @@ export default function TablesPricing() {
       const outros = Array.from(byTipo.keys()).filter(k => !preferred.includes(k)).sort((a,b)=>a.localeCompare(b));
       const macroOrder = [...preferred.filter(k => byTipo.has(k)), ...outros];
 
-      // Estilos básicos
-      const titleFont = 16;
-      const subtitleFont = 12;
-      const marginX = 40;
-      let cursorY = 50;
+      // Estilos básicos e header custom
+      const titleFont = 26;
+      const subtitleFont = 13;
+      const labelFont = 12;
+      const marginX = 36;
+      let cursorY = 40;
 
+      // Cabeçalho com logo opcional e textos
+      // Inserção de logo apenas se for PNG/JPEG DataURL suportado pelo jsPDF
+      const canEmbedLogo = typeof logoUrl === 'string' && /^data:image\/(png|jpg|jpeg)/i.test(logoUrl);
+      if (canEmbedLogo) {
+        try {
+          const imgW = 120;
+          const imgH = 40;
+          doc.addImage(logoUrl, 'PNG', marginX, cursorY - 6, imgW, imgH);
+        } catch {}
+      }
+      doc.setTextColor(...COLORS.accent);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(32);
+      doc.text('TABELA DE PREÇOS', pageWidth/2, cursorY + 6, { align: 'center' } as any);
+      doc.setTextColor(...COLORS.muted);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(18);
-      doc.text('Tabela de Preços', marginX, cursorY);
-      cursorY += 20;
+      doc.setFontSize(16);
+      doc.text('Laboratório de Prótese Dentária', pageWidth/2, cursorY + 28, { align: 'center' } as any);
+      cursorY += 56;
 
       for (let idx = 0; idx < macroOrder.length; idx++) {
         const tipo = macroOrder[idx];
         const items = byTipo.get(tipo)!;
 
         // Quebra de página se necessário
-        if (cursorY > 720) { doc.addPage(); cursorY = 50; }
+        if (cursorY > pageHeight - 120) { doc.addPage();
+          // redesenhar fundo/barras por página
+          doc.setFillColor(...COLORS.bg); doc.rect(0,0,pageWidth,pageHeight,'F');
+          doc.setFillColor(...COLORS.accent); doc.rect(0,0,pageWidth,12,'F'); doc.rect(0,pageHeight-14,pageWidth,14,'F');
+          cursorY = 40; }
 
         // Título da macro-categoria
         doc.setFontSize(titleFont);
-        doc.setTextColor(40,40,40);
-        doc.text(tipo, marginX, cursorY);
-        cursorY += 10;
+        doc.setTextColor(...COLORS.accent);
+        doc.setFont('helvetica', 'bold');
+        doc.text(tipo.toUpperCase(), pageWidth/2, cursorY, { align: 'center' } as any);
+        cursorY += 12;
 
         // Agrupar por subcategoria
         const byCat = new Map<string, Product[]>();
@@ -98,38 +140,58 @@ export default function TablesPricing() {
 
         for (const cat of subcats) {
           const rows = byCat.get(cat)!;
-          // Subtítulo
-          if (cursorY > 700) { doc.addPage(); cursorY = 50; }
-          doc.setFontSize(subtitleFont);
-          doc.setTextColor(70,70,70);
-          doc.text(`Categoria: ${cat}`, marginX, cursorY);
-          cursorY += 6;
+          // Subtítulo (label) centralizado
+          if (cursorY > pageHeight - 140) { doc.addPage(); doc.setFillColor(...COLORS.bg); doc.rect(0,0,pageWidth,pageHeight,'F'); doc.setFillColor(...COLORS.accent); doc.rect(0,0,pageWidth,12,'F'); doc.rect(0,pageHeight-14,pageWidth,14,'F'); cursorY = 40; }
+          doc.setFontSize(labelFont);
+          doc.setTextColor(...COLORS.accent);
+          doc.setFont('helvetica', 'bold');
+          doc.text(String(cat).toUpperCase(), pageWidth/2, cursorY, { align: 'center' } as any);
+          cursorY += 8;
 
-          // Tabela
+          // Card container (borda arredondada leve simulada por retângulo)
+          const cardStartY = cursorY + 6;
+
           autoTable(doc, {
-            startY: cursorY + 6,
-            head: [[
-              'Código', 'Nome', 'Valor', 'IVA'
-            ]],
-            body: rows.map(r => [
-              r.codigo ?? '-',
-              r.nome ?? '-',
-              formatPrice(r),
-              typeof r.iva === 'number' ? `${r.iva}%` : (r.iva ?? '-')
-            ]),
-            styles: { font: 'helvetica', fontSize: 9, cellPadding: 4 },
-            headStyles: { fillColor: [240, 240, 240], textColor: 30, halign: 'left' },
-            theme: 'striped',
+            startY: cardStartY + 6,
+            head: undefined,
+            body: rows.map(r => [ r.nome ?? '-', formatPrice(r) ]),
+            styles: { font: 'helvetica', fontSize: 11, cellPadding: { top: 6, bottom: 6, left: 8, right: 8 }, textColor: COLORS.text as any },
+            theme: 'plain',
             margin: { left: marginX, right: marginX },
+            columnStyles: {
+              0: { cellWidth: (pageWidth - marginX*2) * 0.75, overflow: 'linebreak' },
+              1: { cellWidth: (pageWidth - marginX*2) * 0.25, halign: 'right', fontStyle: 'bold', textColor: COLORS.accent as any },
+            },
+            didDrawCell: (data: any) => {
+              // Desenhar linha pontilhada (dots) entre serviço e preço
+              if (data.section === 'body' && data.column.index === 1) {
+                const leftX = data.row.cells[0].x + data.row.cells[0].width + 6;
+                const rightX = data.cell.x - 6;
+                const y = data.cell.y + data.cell.height - 10; // linha mais próxima da base do texto
+                doc.setDrawColor(COLORS.accent[0], COLORS.accent[1], COLORS.accent[2]);
+                try { (doc as any).setLineDash?.([2,2], 0); } catch {}
+                doc.line(leftX, y, rightX, y);
+                try { (doc as any).setLineDash?.([] as any, 0); } catch {}
+              }
+            },
+            didParseCell: (data: any) => {
+              // adicionar borda leve no "card" usando draw depois
+            },
           });
 
-          cursorY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 14 : cursorY + 60;
+          const tableY = (doc as any).lastAutoTable?.finalY || (cardStartY + 60);
+          // Borda do card (simples retângulo contornando o conteúdo)
+          doc.setDrawColor(59,114,53);
+          doc.setLineWidth(0.8);
+          const cardPad = 8;
+          doc.roundedRect(marginX - 4, cardStartY, pageWidth - marginX*2 + 8, tableY - cardStartY + 8, 6, 6);
+          cursorY = tableY + 18;
         }
 
         if (idx < macroOrder.length - 1) {
           // Espaço entre macro se couber, senão nova página
-          if (cursorY > 720) { doc.addPage(); cursorY = 50; }
-          else { cursorY += 8; }
+          if (cursorY > pageHeight - 120) { doc.addPage(); doc.setFillColor(...COLORS.bg); doc.rect(0,0,pageWidth,pageHeight,'F'); doc.setFillColor(...COLORS.accent); doc.rect(0,0,pageWidth,12,'F'); doc.rect(0,pageHeight-14,pageWidth,14,'F'); cursorY = 40; }
+          else { cursorY += 6; }
         }
       }
 
@@ -137,21 +199,18 @@ export default function TablesPricing() {
       try {
         const dateStr = new Date().toLocaleDateString('pt-PT');
         const total = (doc as any).getNumberOfPages ? (doc as any).getNumberOfPages() : 1;
-        const pageSize = (doc as any).internal?.pageSize;
-        const pageWidth = typeof pageSize?.getWidth === 'function' ? pageSize.getWidth() : (pageSize?.width || 595);
-        const pageHeight = typeof pageSize?.getHeight === 'function' ? pageSize.getHeight() : (pageSize?.height || 842);
         for (let i = 1; i <= total; i++) {
           (doc as any).setPage(i);
           // Header
           doc.setFontSize(10);
-          doc.setTextColor(120,120,120);
-          doc.text('Laboratório - Tabela de Preços', 40, 30);
-          doc.text(dateStr, pageWidth - 40, 30, { align: 'right' } as any);
+          doc.setTextColor(80,80,80);
+          doc.text('Laboratório - Tabela de Preços', 40, 26);
+          doc.text(dateStr, pageWidth - 40, 26, { align: 'right' } as any);
           // Footer page number
           doc.setFontSize(9);
           doc.setTextColor(130,130,130);
           const footer = `Página ${i} de ${total}`;
-          doc.text(footer, pageWidth - 40, pageHeight - 30, { align: 'right' } as any);
+          doc.text(footer, pageWidth - 40, pageHeight - 22, { align: 'right' } as any);
         }
       } catch {}
 

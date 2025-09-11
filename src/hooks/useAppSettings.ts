@@ -8,6 +8,9 @@ interface AppSettings {
   showAdvantages: boolean;
   advantagesRotationMs: number;
   kanbanTextColor?: string; // nova configuração opcional para cor do texto no Kanban
+  // Marca
+  logoDataUrl?: string | null;
+  faviconDataUrl?: string | null;
   // Avisos/Promo Widget
   promoEnabled?: boolean;
   promoTitle?: string;
@@ -28,6 +31,8 @@ const DEFAULTS: AppSettings = {
   showAdvantages: true,
   advantagesRotationMs: 8000,
   kanbanTextColor: '#e5e7eb', // cinza-200 para bom contraste sobre cards coloridos
+  logoDataUrl: null,
+  faviconDataUrl: null,
   // Defaults do aviso
   promoEnabled: true,
   promoTitle: 'Lab Admin - Painel Administrativo',
@@ -72,6 +77,8 @@ export function useAppSettings() {
           showAdvantages: typeof data.showAdvantages === 'boolean' ? data.showAdvantages : DEFAULTS.showAdvantages,
           advantagesRotationMs: typeof data.advantagesRotationMs === 'number' ? data.advantagesRotationMs : DEFAULTS.advantagesRotationMs,
           kanbanTextColor: typeof data.kanbanTextColor === 'string' && data.kanbanTextColor ? data.kanbanTextColor : DEFAULTS.kanbanTextColor,
+          logoDataUrl: typeof data.logoDataUrl === 'string' ? data.logoDataUrl : null,
+          faviconDataUrl: typeof data.faviconDataUrl === 'string' ? data.faviconDataUrl : null,
           // Avisos
           promoEnabled: typeof data.promoEnabled === 'boolean' ? data.promoEnabled : DEFAULTS.promoEnabled,
           promoTitle: typeof data.promoTitle === 'string' && data.promoTitle ? data.promoTitle : DEFAULTS.promoTitle,
@@ -115,6 +122,8 @@ export function useAppSettings() {
           showAdvantages: next.showAdvantages,
           advantagesRotationMs: next.advantagesRotationMs,
           kanbanTextColor: next.kanbanTextColor,
+          logoDataUrl: next.logoDataUrl || null,
+          faviconDataUrl: next.faviconDataUrl || null,
           // Avisos
           promoEnabled: next.promoEnabled,
           promoTitle: next.promoTitle,

@@ -20,6 +20,7 @@ import SystemStatusCard from '@/components/settings/SystemStatusCard';
 
 import AuthGuard from '@/components/auth/AuthGuard';
 import { useAppSettings } from '@/hooks/useAppSettings';
+import { useBrand } from '@/hooks/useBrand';
 
 export default function SettingsPage() {
   const { timeoutMinutes, loading, error, saveTimeout } = useSessionConfig();
@@ -35,6 +36,10 @@ export default function SettingsPage() {
   const [advantages, setAdvantages] = React.useState<{ destaque: string; complemento: string; active?: boolean }[]>([]);
   const [showAdvantages, setShowAdvantages] = React.useState<boolean>(true);
   const [advantagesRotationMs, setAdvantagesRotationMs] = React.useState<number>(8000);
+  // Marca (logo e favicon) com preview imediato
+  const [logoPreview, setLogoPreview] = React.useState<string | null>(null);
+  const [faviconPreview, setFaviconPreview] = React.useState<string | null>(null);
+  const { setPreview: setBrandPreview } = useBrand();
   const [isAdvModalOpen, setIsAdvModalOpen] = React.useState<boolean>(false);
   const [editAdvIndex, setEditAdvIndex] = React.useState<number | null>(null);
   const [advForm, setAdvForm] = React.useState<{ destaque: string; complemento: string; active: boolean }>({ destaque: '', complemento: '', active: true });
@@ -45,7 +50,28 @@ export default function SettingsPage() {
     setAdvantages(Array.isArray(appSettings.advantages) ? appSettings.advantages.map(it => ({ ...it, active: it.active !== false })) : []);
     setShowAdvantages(appSettings.showAdvantages ?? true);
     setAdvantagesRotationMs(Number(appSettings.advantagesRotationMs) || 8000);
-  }, [appSettings.appName, appSettings.showWelcome, appSettings.welcomeMessage, appSettings.advantages, appSettings.showAdvantages, appSettings.advantagesRotationMs]);
+    setLogoPreview(typeof appSettings.logoDataUrl === 'string' ? appSettings.logoDataUrl : null);
+    setFaviconPreview(typeof appSettings.faviconDataUrl === 'string' ? appSettings.faviconDataUrl : null);
+  }, [appSettings.appName, appSettings.showWelcome, appSettings.welcomeMessage, appSettings.advantages, appSettings.showAdvantages, appSettings.advantagesRotationMs, appSettings.logoDataUrl, appSettings.faviconDataUrl]);
+
+  const readFileAsDataUrl = (file: File): Promise<string> => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const applyFaviconPreview = (dataUrl: string | null) => {
+    if (typeof document === 'undefined') return;
+    const head = document.head;
+    let link: HTMLLinkElement | null = head.querySelector("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      head.appendChild(link);
+    }
+    if (link) link.href = dataUrl || '/favicon.ico';
+  };
 
   // Estados para gerenciar PIN
   const pinManager = usePinManager();
@@ -132,17 +158,78 @@ export default function SettingsPage() {
                           className=""
                         />
                         <div className="text-xs text-gray-500 dark:text-gray-400">Atual: <b>{appSettings.appName}</b></div>
-                        {/* Logomarca e favicon com preview (placeholder) */}
+                        {/* Logomarca e Favicon com preview real-time */}
                         <div className="flex flex-col md:flex-row gap-4">
                           <div>
                             <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-200">Logomarca</label>
-                            <input type="file" className="block w-full text-sm text-gray-400 dark:text-gray-400" />
-                            <div className="mt-2 w-24 h-12 bg-gray-100 dark:bg-gray-900 rounded flex items-center justify-center">Preview</div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="block w-full text-sm text-gray-400 dark:text-gray-400"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  const dataUrl = await readFileAsDataUrl(f);
+                                  setLogoPreview(dataUrl);
+                                }
+                              }}
+                            />
+                            <div className="mt-2 flex items-center gap-3">
+                              <div className="w-36 h-12 bg-gray-100 dark:bg-gray-900 rounded flex items-center justify-center overflow-hidden border border-gray-200 dark:border-gray-700">
+                                {logoPreview ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={logoPreview} alt="Logo preview" className="max-h-12 object-contain" />
+                                ) : (
+                                  <span className="text-xs text-gray-400">Sem preview</span>
+                                )}
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  if (logoPreview) {
+                                    setBrandPreview({ logoDataUrl: logoPreview });
+                                  }
+                                }}
+                                disabled={!logoPreview}
+                              >Preview</Button>
+                            </div>
                           </div>
                           <div>
                             <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-200">Favicon</label>
-                            <input type="file" className="block w-full text-sm text-gray-400 dark:text-gray-400" />
-                            <div className="mt-2 w-12 h-12 bg-gray-100 dark:bg-gray-900 rounded flex items-center justify-center">Preview</div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="block w-full text-sm text-gray-400 dark:text-gray-400"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (f) {
+                                  const dataUrl = await readFileAsDataUrl(f);
+                                  setFaviconPreview(dataUrl);
+                                }
+                              }}
+                            />
+                            <div className="mt-2 flex items-center gap-3">
+                              <div className="w-12 h-12 bg-gray-100 dark:bg-gray-900 rounded flex items-center justify-center overflow-hidden border border-gray-200 dark:border-gray-700">
+                                {faviconPreview ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={faviconPreview} alt="Favicon preview" className="w-8 h-8 object-contain" />
+                                ) : (
+                                  <span className="text-xs text-gray-400">Sem preview</span>
+                                )}
+                              </div>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  applyFaviconPreview(faviconPreview);
+                                  if (faviconPreview) {
+                                    setBrandPreview({ faviconDataUrl: faviconPreview });
+                                  }
+                                }}
+                                disabled={!faviconPreview}
+                              >Preview</Button>
+                            </div>
                           </div>
                         </div>
                         {/* Cores dominantes (placeholder) */}
@@ -159,7 +246,7 @@ export default function SettingsPage() {
                         onClick={async () => {
                           const trimmed = (appName || '').trim();
                           if (!trimmed) return;
-                          await saveAppSettings({ appName: trimmed });
+                          await saveAppSettings({ appName: trimmed, logoDataUrl: logoPreview ?? null, faviconDataUrl: faviconPreview ?? null });
                         }}
                         disabled={savingAppSettings || (appName || '').trim().length === 0}
                       >
