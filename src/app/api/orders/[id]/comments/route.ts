@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Pool } from 'pg';
+import '@/lib/sslFix';
 
 // Postgres pool (Supabase/PG) com fallbacks de conexão
 const PG_CONN = process.env.PG_URI || 
@@ -10,7 +11,7 @@ const PG_CONN = process.env.PG_URI ||
 
 const pool = new Pool({
   connectionString: PG_CONN,
-  ssl: PG_CONN?.includes('supabase.co') || PG_CONN?.includes('vercel') ? { rejectUnauthorized: false } : undefined,
+  ssl: /supabase\.(co|com)/.test(PG_CONN || '') || /sslmode=require/i.test(PG_CONN || '') ? { rejectUnauthorized: false } : undefined,
 });
 
 function isNumericId(val: string | null): boolean {
@@ -68,7 +69,34 @@ async function getTeamUsers() {
   }
 }
 
-// Não precisamos mais detectar storage; usaremos a tabela public.order_comments
+// GET /api/orders/[id]/comments - listar comentários do pedido
+export async function GET(
+  req: NextRequest,
+  context: any
+) {
+  try {
+    const params = await (context?.params || {});
+    const id = params?.id;
+    if (!id) {
+      return NextResponse.json({ error: 'ID do pedido é obrigatório' }, { status: 400 });
+    }
+
+    const order = await getOrderRowById(id);
+    if (!order) {
+      return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
+    }
+
+    const { rows } = await pool.query(
+      `SELECT * FROM public.order_comments WHERE order_id = $1 ORDER BY created_at ASC`,
+      [Number(order.id)]
+    );
+
+    return NextResponse.json({ success: true, comments: rows });
+  } catch (error: any) {
+    console.error('❌ Erro ao listar comentários (PG):', error);
+    return NextResponse.json({ error: 'Erro interno ao listar comentários' }, { status: 500 });
+  }
+}
 
 // POST /api/orders/[id]/comments - adicionar comentário
 export async function POST(
@@ -76,161 +104,121 @@ export async function POST(
   context: any
 ) {
   try {
-    console.log('📝 Iniciando adição de comentário...');
-    
-    const { id } = (context?.params || {}) as { id: string };
+    const params = await (context?.params || {});
+    const id = params?.id;
     if (!id) {
-      console.error('❌ ID do pedido não fornecido');
       return NextResponse.json({ error: 'ID do pedido é obrigatório' }, { status: 400 });
     }
 
-    console.log('📋 ID do pedido:', id);
+    let message = '';
+    let userName = 'Usuário';
+    let userRole = 'user';
+    let isInternal = false;
+    let attachments: any[] = [];
 
-    const formData = await req.formData();
-    const message = String(formData.get('message') || '').trim();
-    const userName = String(formData.get('userName') || 'Usuário');
-    const userRole = String(formData.get('userRole') || 'user');
+    const contentType = req.headers.get('content-type') || '';
 
-    console.log('📝 Dados do comentário:', { message, userName, userRole });
+    if (contentType.includes('multipart/form-data') || contentType.includes('application/x-www-form-urlencoded')) {
+      const formData = await req.formData();
+      message = String(formData.get('message') || '').trim();
+      userName = String(formData.get('userName') || 'Usuário');
+      userRole = String(formData.get('userRole') || 'user');
+      isInternal = formData.get('isInternal') === 'true';
 
-    if (!message) {
-      console.error('❌ Mensagem vazia');
-      return NextResponse.json({ error: 'Mensagem é obrigatória' }, { status: 400 });
-    }
-
-    // Verificar se pedido existe
-    console.log('🔍 Buscando pedido...');
-    const order = await getOrderRowById(id);
-    if (!order) {
-      console.error('❌ Pedido não encontrado:', id);
-      return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
-    }
-
-    console.log('✅ Pedido encontrado:', order.id, order.order_number);
-
-    // Processar anexos: preferir 'uploaded' (JSON com urls) e manter fallback para arquivos crus
-    let attachments: { name: string; size: number; type: string; url?: string; path?: string; bucket?: string }[] = [];
-    const uploadedJson = formData.get('uploaded');
-    if (uploadedJson && typeof uploadedJson === 'string') {
-      try {
-        const arr = JSON.parse(uploadedJson);
-        if (Array.isArray(arr)) {
-          attachments = arr.map((f: any) => ({
-            name: String(f.name || ''),
-            size: Number(f.size || 0),
-            type: String(f.type || ''),
-            url: f.url ? String(f.url) : undefined,
-            path: f.path ? String(f.path) : undefined,
-            bucket: f.bucket ? String(f.bucket) : undefined,
-          }));
-        }
-      } catch (e) {
-        console.warn('⚠️ Falha ao parsear campo uploaded (JSON) em comentários:', e);
-      }
-    }
-    if (attachments.length === 0) {
-      const files = formData.getAll('files') as File[];
-      for (const file of files) {
+      const uploadedJson = formData.get('uploaded');
+      if (uploadedJson && typeof uploadedJson === 'string') {
         try {
+          const arr = JSON.parse(uploadedJson);
+          if (Array.isArray(arr)) attachments = arr;
+        } catch {}
+      }
+      if (attachments.length === 0) {
+        const files = formData.getAll('files') as File[];
+        for (const file of files) {
           if (file && typeof file.size === 'number' && file.size > 0) {
             attachments.push({ name: file.name, size: file.size, type: file.type });
           }
-        } catch {}
+        }
       }
+    } else {
+      // JSON body
+      const json = await req.json().catch(() => ({}));
+      message = String(json.comment || json.message || '').trim();
+      userName = String(json.authorName || json.userName || 'Usuário');
+      userRole = String(json.authorRole || json.userRole || 'user');
+      isInternal = Boolean(json.isInternal);
+      attachments = Array.isArray(json.attachments) ? json.attachments : [];
     }
 
-    console.log('📎 Anexos processados:', attachments.length);
+    if (!message) {
+      return NextResponse.json({ error: 'Mensagem é obrigatória' }, { status: 400 });
+    }
 
-    // Gerar id simples para o comentário (compat)
-    const commentId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const order = await getOrderRowById(id);
+    if (!order) {
+      return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 });
+    }
+
+    const orderIdNum = Number(order.id);
     const nowIso = new Date().toISOString();
+
     const newComment = {
-      _id: commentId,
-      userId: '', // opcional/compat
-      userName,
-      userRole,
+      order_id: orderIdNum,
+      user_name: userName,
+      user_role: userRole,
       message,
-      createdAt: nowIso,
-      isInternal: false,
       attachments,
+      is_internal: isInternal,
+      created_at: nowIso,
     };
 
-    console.log('💾 Inserindo comentário na base de dados...');
-
-    // Inserir na tabela de comentários
-    // Obter id numérico do pedido para FK
-    const orderRow = await getOrderRowById(id);
-    const orderIdNum = Number(orderRow.id);
-    
-    console.log('🔢 ID numérico do pedido:', orderIdNum);
-    
     await pool.query(
       `insert into public.order_comments (order_id, user_id, user_name, user_role, message, attachments, is_internal, created_at)
        values ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [
         orderIdNum,
         null,
-        newComment.userName,
-        newComment.userRole,
-        newComment.message,
-        JSON.stringify(newComment.attachments || []),
-        false,
-        new Date(newComment.createdAt as any),
+        userName,
+        userRole,
+        message,
+        JSON.stringify(attachments),
+        isInternal,
+        new Date(nowIso),
       ]
     );
-    
-    console.log('✅ Comentário inserido com sucesso');
-    
+
     // Atualizar updated_at do pedido
     await pool.query(`update public.orders set updated_at = now() where id = $1`, [orderIdNum]);
-    
-    console.log('✅ Pedido atualizado');
 
-    // --- Disparo de Notificações ---
+    // Notificações
     try {
-      console.log('📢 Enviando notificações...');
-      const orderNumber = orderRow.order_number as string;
+      const orderNumber = order.order_number as string;
       const title = `Novo comentário no pedido ${orderNumber}`;
-      const message = `${newComment.userName}: ${newComment.message}`;
-      const dataPayload = { orderId: String(orderRow.external_id || orderRow.id), orderNumber };
+      const notifyMsg = `${userName}: ${message}`;
+      const dataPayload = { orderId: String(order.external_id || order.id), orderNumber };
 
       const teamRoles = ['administrator', 'admin', 'manager', 'tecnico', 'atendente'];
-      const isTeamMember = teamRoles.includes((newComment.userRole || '').toLowerCase());
+      const isTeamMember = teamRoles.includes((userRole || '').toLowerCase());
 
       if (isTeamMember) {
-        // Notificar criador do pedido (se existir) e técnico designado
-        const creator = orderRow.created_by;
-        if (creator !== null && creator !== undefined && String(creator).length > 0) {
-          await notifyUser(String(creator), 'comment_added', title, message, dataPayload);
-          console.log('📧 Notificação enviada para criador:', creator);
-        }
-        const assigned = orderRow.assigned_to;
-        if (assigned !== null && assigned !== undefined && String(assigned).length > 0) {
-          await notifyUser(String(assigned), 'comment_added', title, message, dataPayload);
-          console.log('📧 Notificação enviada para técnico:', assigned);
-        }
+        if (order.created_by) await notifyUser(String(order.created_by), 'comment_added', title, notifyMsg, dataPayload);
+        if (order.assigned_to) await notifyUser(String(order.assigned_to), 'comment_added', title, notifyMsg, dataPayload);
       } else {
-        // Usuário/cliente comentou -> notificar toda a equipe
         const team = await getTeamUsers();
-        console.log('👥 Notificando equipe:', team.length, 'usuários');
         for (const u of team) {
-          await notifyUser(String(u.id), 'comment_added', title, message, dataPayload);
+          await notifyUser(String(u.id), 'comment_added', title, notifyMsg, dataPayload);
         }
       }
-      console.log('✅ Notificações enviadas');
     } catch (e) {
-      console.error('⚠️ Falha no disparo de notificações (comentário):', e);
+      console.error('⚠️ Falha no disparo de notificações:', e);
     }
 
-    console.log('🎉 Comentário adicionado com sucesso');
     return NextResponse.json({ success: true, comment: newComment });
   } catch (error: any) {
     console.error('❌ Erro ao adicionar comentário (PG):', error);
-    console.error('❌ Stack trace:', error?.stack);
     return NextResponse.json({ 
       error: 'Erro interno do servidor', 
-      details: error?.message || 'Erro desconhecido',
-      timestamp: new Date().toISOString()
+      details: error?.message || 'Erro desconhecido'
     }, { status: 500 });
   }
 }

@@ -3,13 +3,18 @@ import crypto from 'crypto';
 const ENCRYPTION_KEY = process.env.NEXTAUTH_SECRET || 'fallback-key-for-development';
 const ALGORITHM = 'aes-256-gcm';
 
+function getEncryptionKey(): Buffer {
+  return crypto.createHash('sha256').update(ENCRYPTION_KEY).digest();
+}
+
 /**
  * Criptografa uma string usando AES-256-GCM
  */
 export function encrypt(text: string): string {
   try {
     const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipher(ALGORITHM, ENCRYPTION_KEY);
+    const key = getEncryptionKey();
+    const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
     
     let encrypted = cipher.update(text, 'utf8', 'hex');
     encrypted += cipher.final('hex');
@@ -37,8 +42,9 @@ export function decrypt(encryptedData: string): string {
     const [ivHex, authTagHex, encrypted] = parts;
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
+    const key = getEncryptionKey();
     
-    const decipher = crypto.createDecipher(ALGORITHM, ENCRYPTION_KEY);
+    const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
     decipher.setAuthTag(authTag);
     
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');

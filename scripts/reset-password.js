@@ -2,28 +2,35 @@ const { Pool } = require('pg');
 require('dotenv').config({ path: './.env.local' });
 const crypto = require('crypto');
 
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
 const PG_CONN = process.env.DATABASE_URL || process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
 
-const pool = new Pool({
-  connectionString: PG_CONN,
-  ssl: /supabase\.(co|com)/.test(PG_CONN) || /sslmode=require/i.test(PG_CONN) ? { rejectUnauthorized: false } : undefined,
-});
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
-  return `${salt}:${hash}`;
 }
 
-const newPassword = 'admin@';
+const targetEmail = 'admin@labadmin.com';
+const newPassword = '123456';
 const hashed = hashPassword(newPassword);
 
-pool.query('update public.users set password = $1 where email = $2', [hashed, 'admin@labadmin.com'])
-  .then(res => {
-    console.log('Senha resetada para admin@labadmin.com:', res.rowCount, 'linha(s) afetada(s)');
-    pool.end();
-  })
-  .catch(err => {
-    console.error('Erro:', err);
-    pool.end();
-  });
+async function run() {
+  try {
+    const res = await pool.query('UPDATE public.users SET password = $1 WHERE LOWER(email) = LOWER($2)', [hashed, targetEmail]);
+    console.log(`✅ Senha alterada com sucesso para ${targetEmail}: ${res.rowCount} linha(s) afetada(s)`);
+
+    // Verificar login diretamente com a API do servidor
+    const loginRes = await fetch('http://localhost:3000/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: targetEmail, password: newPassword })
+    });
+    const loginData = await loginRes.json();
+    console.log('🧪 Teste de autenticação via /api/auth/login:', loginRes.status, loginData.user ? '✅ Sucesso (User: ' + loginData.user.name + ', Role: ' + loginData.user.role + ')' : loginData);
+  } catch (err) {
+    console.error('❌ Erro:', err);
+  } finally {
+    await pool.end();
+  }
+}
+
+run();
