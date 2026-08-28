@@ -40,7 +40,7 @@
     "jspdf-autotable": "^5.0.2",
     "mongodb": "^6.18.0",
     "mongoose": "^8.17.0",
-    "next": "^15.4.4",
+    "next": "15.4.10",
     "react": "^19.0.0",
     "react-apexcharts": "^1.7.0",
     "react-dnd": "^16.0.1",
